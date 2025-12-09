@@ -1,6 +1,7 @@
 "use client";
 import React from 'react';
 import { useTugas } from '../context/TugasContext';
+// Calendar moved to Penjadwalan page
 
 function SimpleBar({ data, labels }: { data: number[]; labels: string[] }) {
   const max = Math.max(...data, 1);
@@ -105,6 +106,9 @@ export default function AnalitikPage() {
           <h3 className="text-2xl font-bold text-green-600 mt-2">{selesai}</h3>
           <p className="text-xs text-gray-400 mt-2">{total ? ((selesai/total)*100).toFixed(1) : 0}% dari total</p>
         </div>
+
+
+        {/* Calendar moved to Penjadwalan page */}
 
         <div className="bg-white rounded-lg p-6 shadow border">
           <p className="text-sm text-gray-500">Sedang Dikerjakan</p>

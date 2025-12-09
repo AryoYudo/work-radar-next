@@ -1,15 +1,19 @@
 'use client';
 import { useState } from 'react';
+import { useProfile } from '../../app/context/ProfileContext';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 export default function Register() {
   const router = useRouter();
+  const { setProfile } = useProfile();
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     password: '',
     confirmPassword: '',
+    homeLocation: '',
+    officeLocation: '',
   });
   const [showPassword, setShowPassword] = useState(false);
 
@@ -21,8 +25,11 @@ export default function Register() {
       return;
     }
 
-    console.log('Register:', formData);
-    alert('Registrasi berhasil!');
+    // save profile to localStorage and ProfileContext
+    const profileObj = { name: formData.name, email: formData.email, homeLocation: formData.homeLocation, officeLocation: formData.officeLocation };
+    try { localStorage.setItem('profile', JSON.stringify(profileObj)); } catch (e) {}
+    try { setProfile(profileObj); } catch (e) {}
+    alert('Registrasi berhasil! Profil lokasi disimpan.');
     router.push('/'); // kembali ke halaman login
   };
 
@@ -74,6 +81,16 @@ export default function Register() {
                 className="w-full px-4 py-3 bg-white/10 border border-blue-300/30 rounded-lg focus:ring-2 focus:ring-blue-400 outline-none text-white placeholder-blue-300/50"
                 placeholder="Masukkan nama lengkap"
               />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-blue-100 mb-2">Lokasi Rumah (kota)</label>
+              <input type="text" name="homeLocation" value={formData.homeLocation} onChange={handleChange} className="w-full px-4 py-3 bg-white/10 border border-blue-300/30 rounded-lg focus:ring-2 focus:ring-blue-400 outline-none text-white placeholder-blue-300/50" placeholder="Contoh: Jakarta" />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-blue-100 mb-2">Lokasi Kantor (kota)</label>
+              <input type="text" name="officeLocation" value={formData.officeLocation} onChange={handleChange} className="w-full px-4 py-3 bg-white/10 border border-blue-300/30 rounded-lg focus:ring-2 focus:ring-blue-400 outline-none text-white placeholder-blue-300/50" placeholder="Contoh: Bandung" />
             </div>
 
             <div>
