@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { useProfile } from '../../app/context/ProfileContext';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import axios from 'axios';
+import Swal from 'sweetalert2';
 
 export default function Register() {
   const router = useRouter();
@@ -14,23 +16,81 @@ export default function Register() {
     confirmPassword: '',
     homeLocation: '',
     officeLocation: '',
+    subdistrictCode: '',
   });
   const [showPassword, setShowPassword] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (formData.password !== formData.confirmPassword) {
-      alert('Password tidak cocok!');
+      Swal.fire({
+        icon: 'error',
+        title: 'Gagal',
+        text: 'Password dan konfirmasi tidak sama',
+        confirmButtonColor: '#2563eb',
+      });
       return;
     }
 
-    // save profile to localStorage and ProfileContext
-    const profileObj = { name: formData.name, email: formData.email, homeLocation: formData.homeLocation, officeLocation: formData.officeLocation };
-    try { localStorage.setItem('profile', JSON.stringify(profileObj)); } catch (e) {}
-    try { setProfile(profileObj); } catch (e) {}
-    alert('Registrasi berhasil! Profil lokasi disimpan.');
-    router.push('/'); // kembali ke halaman login
+    try {
+      await axios.post(
+        'http://127.0.0.1:8000/api/register',
+        {
+          name: formData.name,
+          email: formData.email,
+          password: formData.password,
+          password_confirmation: formData.confirmPassword,
+          location_house: formData.homeLocation,
+          location_office: formData.officeLocation,
+          location_code: formData.subdistrictCode,
+        },
+        {
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+
+      Swal.fire({
+        icon: 'success',
+        title: 'Berhasil',
+        text: 'Registrasi berhasil, silakan login',
+        confirmButtonColor: '#2563eb',
+      }).then(() => {
+        router.push('/');
+      });
+
+    } catch (err: any) {
+      if (err.response) {
+        if (err.response.status === 422) {
+          const errors = err.response.data.errors;
+          const firstError = Object.values(errors)[0][0];
+
+          Swal.fire({
+            icon: 'error',
+            title: 'Validasi Gagal',
+            text: firstError,
+            confirmButtonColor: '#2563eb',
+          });
+        } else {
+          Swal.fire({
+            icon: 'error',
+            title: 'Registrasi Gagal',
+            text: err.response.data?.message || 'Terjadi kesalahan',
+            confirmButtonColor: '#2563eb',
+          });
+        }
+      } else {
+        Swal.fire({
+          icon: 'error',
+          title: 'Server Error',
+          text: 'Tidak dapat terhubung ke server',
+          confirmButtonColor: '#2563eb',
+        });
+      }
+    }
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -86,6 +146,34 @@ export default function Register() {
             <div>
               <label className="block text-sm font-medium text-blue-100 mb-2">Lokasi Rumah (kota)</label>
               <input type="text" name="homeLocation" value={formData.homeLocation} onChange={handleChange} className="w-full px-4 py-3 bg-white/10 border border-blue-300/30 rounded-lg focus:ring-2 focus:ring-blue-400 outline-none text-white placeholder-blue-300/50" placeholder="Contoh: Jakarta" />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-blue-100 mb-2">
+                Lokasi Kode Kelurahan (Kode Kelurahan)
+              </label>
+
+              <input
+                type="text"
+                name="subdistrictCode"
+                value={formData.subdistrictCode}
+                onChange={handleChange}
+                className="w-full px-4 py-3 bg-white/10 border border-blue-300/30 rounded-lg focus:ring-2 focus:ring-blue-400 outline-none text-white placeholder-blue-300/50"
+                placeholder="Contoh: 21.71.03.1005"
+              />
+
+              {/* helper text */}
+              <p className="mt-2 text-sm text-blue-200">
+                Bingung kode kelurahan?{" "}
+                <a
+                  href="/location.txt"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline text-blue-300 hover:text-blue-100"
+                >
+                  Lihat di sini location code Anda
+                </a>
+              </p>
             </div>
 
             <div>

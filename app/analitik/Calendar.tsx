@@ -3,8 +3,9 @@ import React from "react";
 import { useTugas } from "../context/TugasContext";
 import { useProfile } from "../context/ProfileContext";
 import Modal from '../components/Modal';
+import { Console } from "console";
 
-const monthNames = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
+const monthNames = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
 function toYMD(date: Date) {
   const y = date.getFullYear();
@@ -21,7 +22,24 @@ export default function Calendar() {
   const { addTugas } = useTugas();
 
   const [selectedDate, setSelectedDate] = React.useState<string | null>(null); // YYYY-MM-DD
-  const [formState, setFormState] = React.useState({ judul: '', startTime: '', endTime: '', durationHours: '' , recurring: false, prioritas: 'Sedang' });
+  type FormState = {
+    title: string;
+    startTime: string;
+    endTime: string;
+    priority: "low" | "medium" | "high";
+    isRecurring: boolean;
+    days: number[];
+  };
+
+  const [formState, setFormState] = React.useState<FormState>({
+    title: "",
+    startTime: "",
+    endTime: "",
+    priority: "medium",
+    isRecurring: false,
+    days: [],
+  });
+
   const [formError, setFormError] = React.useState<string | null>(null);
   const [modalOpen, setModalOpen] = React.useState(false);
   const [pendingPayload, setPendingPayload] = React.useState<any>(null);
@@ -64,12 +82,28 @@ export default function Calendar() {
     return t.durationHours || 0;
   }
 
+
+  function getLocationCode() {
+    try {
+      const user = localStorage.getItem('user');
+      if (!user) return null;
+
+      return JSON.parse(user)?.location_code || null;
+    } catch {
+      return null;
+    }
+  }
+
   const DAILY_QUOTA = 9; // jam aktif 08:00 - 17:00
   const { profile } = useProfile();
 
   // weather state
   const [weatherNote, setWeatherNote] = React.useState<string | null>(null);
   const [badTomorrow, setBadTomorrow] = React.useState<boolean>(false);
+  const [bmkgWeather, setBmkgWeather] = React.useState<Map<string, any[]>>(new Map());
+  const [bmkgLocation, setBmkgLocation] = React.useState<any>(null);
+  const [apiCalendar, setApiCalendar] = React.useState<Record<string, any>>({});
+
 
   // fetch weather forecast for profile location
   React.useEffect(() => {
@@ -120,10 +154,163 @@ export default function Calendar() {
       }
     }
 
-    // prefer home location then office
+    async function fetchBMKG() {
+      console.log("FETCH BMKG DIPANGGIL");
+      const adm4 = getLocationCode();
+      console.log("ADM4 =", adm4);
+      if (!adm4) return;
+
+      try {
+        const res = await fetch(
+          `https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4=${adm4}`
+        );
+
+        console.log('BMKG response', res);
+        const json = await res.json();
+
+        if (!json?.data?.[0]?.cuaca) return;
+
+        setBmkgLocation(json.lokasi);
+
+        const map = new Map<string, any[]>();
+        json.data[0].cuaca.flat().forEach((item: any) => {
+          const date = item.local_datetime.split(' ')[0];
+          const arr = map.get(date) || [];
+          arr.push(item);
+          map.set(date, arr);
+        });
+
+        setBmkgWeather(map);
+
+      } catch (e) {
+        console.error('BMKG error', e);
+      }
+    }
+    async function fetchCalendar() {
+      try {
+
+        const token = localStorage.getItem("access_token");
+        if (!token) {
+          console.log("TOKEN TIDAK ADA");
+          return;
+        }
+
+        const res = await fetch("http://127.0.0.1:8000/api/calendar", {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json",
+          },
+        });
+
+        const json = await res.json();
+        console.log("CALENDAR API", json);
+
+        setApiCalendar(json.calendar || {});
+      } catch (e) {
+        console.error("Calendar API error", e);
+      }
+    }
     const city = profile?.homeLocation || profile?.officeLocation;
     fetchWeatherForCity(city);
+    fetchBMKG();
+    fetchCalendar();
   }, [profile]);
+
+  async function postTaskToApi(payload: any) {
+    const token = localStorage.getItem("access_token");
+    if (!token) {
+      throw new Error("Token tidak ditemukan, silakan login ulang");
+    }
+
+    const res = await fetch("http://127.0.0.1:8000/api/tasks", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || "Gagal menyimpan task");
+    }
+
+    return res.json();
+  }
+
+  function buildPayload() {
+    if (!formState.title) {
+      throw new Error("Judul wajib");
+    }
+
+    if (!formState.startTime || !formState.endTime) {
+      throw new Error("Waktu mulai & selesai wajib");
+    }
+
+    // 🔴 JIKA TIDAK BERULANG → DATE WAJIB
+    if (!formState.isRecurring && !selectedDate) {
+      throw new Error("Tanggal wajib dipilih");
+    }
+
+    const payload: any = {
+      title: formState.title,
+      start_time: formState.startTime,
+      end_time: formState.endTime,
+      priority: formState.priority,
+      is_recurring: formState.isRecurring,
+    };
+
+    if (formState.isRecurring) {
+      if (formState.days.length === 0) {
+        throw new Error("Pilih minimal 1 hari");
+      }
+      payload.days = formState.days;
+    } else {
+      payload.date = selectedDate; // ✅ HANYA JIKA TIDAK BERULANG
+    }
+
+    return payload;
+  }
+
+
+  function resetForm() {
+    setFormState({
+      title: "",
+      startTime: "",
+      endTime: "",
+      priority: "medium",
+      isRecurring: false,
+      days: [],
+    });
+    setSelectedDate(null);
+    setFormError(null);
+  }
+
+  function summarizeBMKG(list: any[]) {
+    if (!list || list.length === 0) return null;
+
+    const count: Record<number, number> = {};
+
+    list.forEach(w => {
+      count[w.weather] = (count[w.weather] || 0) + 1;
+    });
+
+    // ambil cuaca dominan
+    const dominantWeatherCode = Object.entries(count)
+      .sort((a, b) => b[1] - a[1])[0]?.[0];
+
+    const dominant = list.find(w => w.weather == dominantWeatherCode);
+
+    if (!dominant) return null;
+
+    return {
+      label: dominant.weather_desc,
+      icon: dominant.image, // 🔥 ikon dari BMKG
+      cloud: dominant.tcc,
+    };
+  }
 
   function prevMonth() {
     if (month === 0) { setMonth(11); setYear(y => y - 1); }
@@ -147,7 +334,7 @@ export default function Calendar() {
   const HEAVY_THRESHOLD = DAILY_QUOTA * 0.75; // heavy if >= 75% of quota
 
   // build array of cells (some blanks before start)
-  const cells: Array<{date?: Date}> = [];
+  const cells: Array<{ date?: Date }> = [];
   for (let i = 0; i < startWeekday; i++) cells.push({});
   for (let d = 1; d <= daysInMonth; d++) cells.push({ date: new Date(year, month, d) });
 
@@ -175,7 +362,7 @@ export default function Calendar() {
       )}
 
       <div className="grid grid-cols-7 gap-1 text-sm">
-        {['Min','Sen','Sel','Rab','Kam','Jum','Sab'].map(d => (
+        {['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'].map(d => (
           <div key={d} className="text-center text-xs text-gray-600 py-1">{d}</div>
         ))}
       </div>
@@ -184,29 +371,97 @@ export default function Calendar() {
         {cells.map((c, idx) => {
           const isToday = c.date && toYMD(c.date) === toYMD(new Date());
           const key = c.date ? toYMD(c.date) : null;
-          const tasks = key ? tasksByDate.get(key) || [] : [];
-          const assigned = tasks.reduce((sum, t) => sum + computeTaskHours(t), 0);
-          const remaining = Math.max(0, DAILY_QUOTA - assigned);
+
+          // 🔥 DATA DARI API CALENDAR
+          const apiDay = key ? apiCalendar[key] : null;
+          const tasks = apiDay?.tasks || [];
+          const assigned = apiDay?.total_hours || 0;
+
+          // 🌦 BMKG
+          const weatherList = key ? bmkgWeather.get(key) || [] : [];
+          const weatherSummary = summarizeBMKG(weatherList);
+
           const over = assigned > DAILY_QUOTA;
+
           return (
-            <div key={idx} onClick={() => c.date && setSelectedDate(toYMD(c.date))} className={`cursor-pointer min-h-[80px] border rounded p-1 bg-white ${c.date ? '' : 'bg-gray-50'} ${isToday ? 'ring-1 ring-blue-200' : ''} ${over ? 'opacity-95' : ''}`}>
+            <div
+              key={idx}
+              onClick={() => {
+                if (!c.date) return;
+
+                setSelectedDate(toYMD(c.date));
+
+                // ⬇️ INI YANG PENTING
+                setFormState(s => ({
+                  ...s,
+                  isRecurring: false,
+                  days: [],
+                }));
+              }}
+
+              className={`cursor-pointer min-h-[80px] border rounded p-1 bg-white
+          ${c.date ? '' : 'bg-gray-50'}
+          ${isToday ? 'ring-1 ring-blue-200' : ''}
+          ${over ? 'opacity-95' : ''}`}
+            >
               {c.date ? (
                 <div>
+                  {/* 🌦 CUACA */}
+                  {weatherSummary && (
+                    <div className="mt-1 flex items-center gap-1 text-[10px] text-gray-600">
+                      <img
+                        src={weatherSummary.icon}
+                        alt={weatherSummary.label}
+                        className="w-4 h-4"
+                      />
+                      <span>{weatherSummary.label}</span>
+                    </div>
+                  )}
+
+                  {/* 📅 TANGGAL */}
                   <div className="flex items-center justify-between">
-                    <div className="text-xs font-medium">{c.date.getDate()}</div>
-                    <div className="text-[10px] text-gray-400">{c.date.getMonth()===month? '' : ''}</div>
+                    <div className="text-xs font-medium">
+                      {c.date.getDate()}
+                    </div>
                   </div>
 
+                  {/* 📌 TASK DARI API */}
                   <div className="mt-1 space-y-1">
-                    {tasks.slice(0,3).map(t => (
-                      <div key={t.id} className={`text-[11px] px-1 py-0.5 rounded ${t.status==='Selesai' ? 'bg-green-100 text-green-800' : t.status==='Terlambat' ? 'bg-red-100 text-red-800' : 'bg-blue-50 text-blue-800'}`}>{t.judul}</div>
+                    {tasks.slice(0, 3).map((t: any) => (
+                      <div
+                        key={t.id}
+                        className="text-[11px] px-1 py-0.5 rounded bg-blue-50 text-blue-800"
+                      >
+                        {t.title}
+                        <span className="ml-1 text-[10px] text-gray-500">
+                          {t.start_time}–{t.end_time}
+                        </span>
+                      </div>
                     ))}
-                    {tasks.length > 3 && <div className="text-[11px] text-gray-500">+{tasks.length - 3} lainnya</div>}
+
+                    {tasks.length > 3 && (
+                      <div className="text-[11px] text-gray-500">
+                        +{tasks.length - 3} lainnya
+                      </div>
+                    )}
                   </div>
 
+                  {/* ⏱ JAM KERJA */}
                   <div className="mt-2 flex items-center justify-between text-[12px]">
-                    <div className={`px-2 py-0.5 rounded text-xs ${over ? 'bg-red-100 text-red-800' : 'bg-green-50 text-green-800'}`}>{assigned.toFixed(1)}h / {DAILY_QUOTA}h</div>
-                    {over && <div className="text-xs text-red-600">Over</div>}
+                    <div
+                      className={`px-2 py-0.5 rounded text-xs ${over
+                        ? 'bg-red-100 text-red-800'
+                        : 'bg-green-50 text-green-800'
+                        }`}
+                    >
+                      {assigned.toFixed(1)}h / {DAILY_QUOTA}h
+                    </div>
+
+                    {over && (
+                      <div className="text-xs text-red-600">
+                        Over
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -216,6 +471,7 @@ export default function Calendar() {
           );
         })}
       </div>
+
 
       {unscheduled.length > 0 && (
         <div className="mt-4">
@@ -230,91 +486,137 @@ export default function Calendar() {
 
       {/* form untuk menambah tugas pada tanggal terpilih */}
       <div className="mt-4">
-        <h4 className="text-sm font-medium mb-2">Tambah Tugas (klik tanggal untuk pilih)</h4>
+        <h4 className="text-sm font-medium mb-2">
+          Tambah Tugas (klik tanggal untuk pilih)
+        </h4>
+
         <div className="bg-white p-4 border rounded">
-          <div className="text-sm text-gray-600 mb-2">Tanggal terpilih: <span className="font-medium">{selectedDate || '—'}</span></div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input value={formState.judul} onChange={e=>setFormState(s=>({...s, judul: e.target.value}))} placeholder="Judul tugas" className="p-2 border rounded" />
-            <input type="time" value={formState.startTime} onChange={e=>setFormState(s=>({...s, startTime: e.target.value}))} className="p-2 border rounded" />
-            <input type="time" value={formState.endTime} onChange={e=>setFormState(s=>({...s, endTime: e.target.value}))} className="p-2 border rounded" />
-          </div>
-          <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input type="number" step="0.25" min="0" placeholder="Durasi (jam)" value={formState.durationHours} onChange={e=>setFormState(s=>({...s, durationHours: e.target.value}))} className="p-2 border rounded" />
-            <select value={formState.prioritas} onChange={e=>setFormState(s=>({...s, prioritas: e.target.value}))} className="p-2 border rounded">
-              <option>Sedang</option>
-              <option>Tinggi</option>
-              <option>Rendah</option>
-            </select>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={formState.recurring} onChange={e=>setFormState(s=>({...s, recurring: e.target.checked}))} /> Berulang</label>
+          <div className="text-sm text-gray-600 mb-2">
+            Tanggal terpilih:{" "}
+            <span className="font-medium">
+              {selectedDate || "—"}
+            </span>
           </div>
 
-          {formError && <div className="mt-2 text-sm text-red-600">{formError}</div>}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input
+              placeholder="Judul tugas"
+              value={formState.title}
+              onChange={e =>
+                setFormState(s => ({ ...s, title: e.target.value }))
+              }
+              className="p-2 border rounded"
+            />
+
+            <input
+              type="time"
+              value={formState.startTime}
+              onChange={e =>
+                setFormState(s => ({ ...s, startTime: e.target.value }))
+              }
+              className="p-2 border rounded"
+            />
+
+            <input
+              type="time"
+              value={formState.endTime}
+              onChange={e =>
+                setFormState(s => ({ ...s, endTime: e.target.value }))
+              }
+              className="p-2 border rounded"
+            />
+          </div>
+
+          <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <select
+              value={formState.priority}
+              onChange={e =>
+                setFormState(s => ({
+                  ...s,
+                  priority: e.target.value as any,
+                }))
+              }
+              className="p-2 border rounded"
+            >
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={formState.isRecurring}
+                onChange={e =>
+                  setFormState(s => ({
+                    ...s,
+                    isRecurring: e.target.checked,
+                    days: [],
+                  }))
+                }
+              />
+              Berulang
+            </label>
+          </div>
+
+          {formState.isRecurring && (
+            <div className="flex flex-wrap gap-2 mt-2">
+              {[1, 2, 3, 4, 5, 6, 7].map(d => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() =>
+                    setFormState(s => ({
+                      ...s,
+                      days: s.days.includes(d)
+                        ? s.days.filter(x => x !== d)
+                        : [...s.days, d],
+                    }))
+                  }
+                  className={`px-3 py-1 rounded border ${formState.days.includes(d)
+                    ? "bg-blue-600 text-white"
+                    : "bg-white"
+                    }`}
+                >
+                  {["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"][d - 1]}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {formError && (
+            <div className="mt-2 text-sm text-red-600">
+              {formError}
+            </div>
+          )}
 
           <div className="mt-3 flex items-center gap-2">
-            <button onClick={() => {
-              // prepare adding
-              setFormError(null);
-              if (!selectedDate) { setFormError('Pilih tanggal terlebih dahulu dengan klik pada kalender'); return; }
-              if (!formState.judul) { setFormError('Isi judul tugas'); return; }
-              // compute new task duration
-              let newDur = 0;
-              if (formState.startTime && formState.endTime) {
-                const [sh, sm] = formState.startTime.split(':').map(Number);
-                const [eh, em] = formState.endTime.split(':').map(Number);
-                let start = sh + (sm || 0)/60;
-                let end = eh + (em || 0)/60;
-                if (end < start) end = start;
-                newDur = Math.max(0, end - start);
-              } else if (formState.durationHours) {
-                newDur = parseFloat(String(formState.durationHours)) || 0;
-              }
+            <button
+              onClick={async () => {
+                try {
+                  setFormError(null);
+                  const payload = buildPayload();
+                  await postTaskToApi(payload);
+                  resetForm();
+                } catch (e: any) {
+                  setFormError(e.message || "Gagal menambah tugas");
+                }
+              }}
+              className="px-4 py-2 bg-blue-600 text-white rounded"
+            >
+              Tambah Tugas
+            </button>
 
-              // compute assigned on date
-              const assignedOnDate = (tasksByDate.get(selectedDate) || []).reduce((s,t)=> s + computeTaskHours(t), 0);
-              if (assignedOnDate + newDur > DAILY_QUOTA) {
-                // open modal with warning and allow force-add
-                setPendingNewDur(newDur);
-                const payload: any = {
-                  judul: formState.judul,
-                  status: 'Belum selesai',
-                  deadline: selectedDate,
-                  prioritas: formState.prioritas as any,
-                  recurring: formState.recurring,
-                };
-                if (formState.startTime) payload.startTime = formState.startTime;
-                if (formState.endTime) payload.endTime = formState.endTime;
-                if (!formState.startTime && !formState.endTime && formState.durationHours) payload.durationHours = parseFloat(String(formState.durationHours)) || 0;
-                setPendingPayload({ payload, assignedOnDate });
-                setModalOpen(true);
-                return;
-              }
-
-              // build task object
-              const payload: any = {
-                judul: formState.judul,
-                status: 'Belum selesai',
-                deadline: selectedDate,
-                prioritas: formState.prioritas as any,
-                recurring: formState.recurring,
-              };
-              if (formState.startTime) payload.startTime = formState.startTime;
-              if (formState.endTime) payload.endTime = formState.endTime;
-              if (!formState.startTime && !formState.endTime && formState.durationHours) payload.durationHours = parseFloat(String(formState.durationHours)) || 0;
-
-              try {
-                addTugas(payload);
-                // reset
-                setFormState({ judul: '', startTime: '', endTime: '', durationHours: '', recurring: false, prioritas: 'Sedang' });
-                setFormError(null);
-              } catch (e) {
-                setFormError('Gagal menambahkan tugas');
-              }
-            }} className="px-3 py-1 bg-blue-600 text-white rounded">Tambah Tugas</button>
-
-            <button onClick={() => { setSelectedDate(null); setFormError(null); setFormState({ judul: '', startTime: '', endTime: '', durationHours: '', recurring: false, prioritas: 'Sedang' }); }} className="px-3 py-1 bg-gray-100 rounded">Reset</button>
+            <button
+              onClick={resetForm}
+              className="px-3 py-1 bg-gray-100 rounded"
+            >
+              Reset
+            </button>
           </div>
         </div>
       </div>
+
       <Modal open={modalOpen} title="Peringatan Beban Kerja" onClose={() => { setModalOpen(false); setPendingPayload(null); }}>
         <div className="text-sm">
           <div className="font-medium mb-2">Anda sedang melebihi kuota kerja harian.</div>
@@ -340,4 +642,4 @@ export default function Calendar() {
       </Modal>
     </div>
   );
-}
+} 

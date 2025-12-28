@@ -19,10 +19,6 @@ export type Tugas = {
 };
 
 const defaultTugas: Tugas[] = [
-  { id: 1, judul: "Membuat laporan mingguan", status: "Belum selesai", deadline: "2025-10-20", durationHours: 2, prioritas: "Tinggi" },
-  // completedAt dihilangkan agar modul ini deterministik (tidak memanggil new Date() saat dimuat)
-  { id: 2, judul: "Review project client", status: "Selesai", deadline: "2025-10-21", durationHours: 1.5, prioritas: "Sedang", completedAt: undefined },
-  { id: 3, judul: "Meeting tim", status: "Belum selesai", deadline: "2025-10-22", startTime: "14:00", endTime: "15:30", prioritas: "Rendah" },
 ];
 
 const TugasContext = createContext<{

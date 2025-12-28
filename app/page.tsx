@@ -2,6 +2,8 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation'; // ⬅️ Tambahan di sini
+import axios from 'axios';
+import Swal from 'sweetalert2';
 
 export default function Home() {
   const router = useRouter(); // ⬅️ Tambahan di sini
@@ -12,17 +14,68 @@ export default function Home() {
     rememberMe: false,
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Sementara: login sederhana (tanpa backend)
-    if (formData.email && formData.password) {
-      alert('Login berhasil!');
-      router.push('/dashboard'); // ⬅️ Inilah kunci utamanya: pindah ke dashboard
-    } else {
-      alert('Harap isi email dan password terlebih dahulu!');
+    if (!formData.email || !formData.password) {
+      Swal.fire({
+        icon: 'error',
+        title: 'Login gagal',
+        text: 'Email dan password wajib diisi',
+      });
+      return;
+    }
+
+    try {
+      const res = await axios.post(
+        'http://127.0.0.1:8000/api/login',
+        {
+          email: formData.email,
+          password: formData.password,
+        },
+        {
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+
+      const { access_token, token_type, user } = res.data;
+
+      // 🔐 Simpan ke storage
+      localStorage.setItem('access_token', access_token);
+      localStorage.setItem('token_type', token_type);
+      localStorage.setItem('user', JSON.stringify(user));
+
+      Swal.fire({
+        icon: 'success',
+        title: 'Login berhasil',
+        text: `Selamat datang, ${user.name}`,
+        timer: 1200,
+        showConfirmButton: false,
+      });
+
+      // 🚀 Redirect
+      router.push('/dashboard');
+
+    } catch (err: any) {
+      if (err.response) {
+        Swal.fire({
+          icon: 'error',
+          title: 'Login gagal',
+          text: err.response.data?.message || 'Email atau password salah',
+        });
+      } else {
+        Swal.fire({
+          icon: 'error',
+          title: 'Server error',
+          text: 'Tidak dapat terhubung ke server',
+        });
+      }
     }
   };
+
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type, checked } = e.target;
